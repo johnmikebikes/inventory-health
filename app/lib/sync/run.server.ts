@@ -1,21 +1,24 @@
 import prisma from "../../db.server";
 import { readableError, type AdminClient } from "../admin.server";
 import { computeMetrics } from "../metrics.server";
+import { isRecomputing } from "../lock.server";
 import { syncLocations, syncProducts, syncVariantsAndLevels } from "./catalog.server";
 import { movementWindow, syncMovements } from "./movements.server";
 import { ensureLocationViews } from "../views.server";
 
-const STALE_MS = 2 * 60 * 60 * 1000;
+const STALE_MS = 15 * 60 * 1000; // no heartbeat for 15 minutes = the sync died
 
 // The sync this server process is running right now (if any). A "running" row
 // in the database that isn't ours was cut off by a restart or redeploy.
 let activeRunId: string | null = null;
+let starting = false; // guards two clicks racing to start a sync
 
 export async function isSyncRunning() {
   const running = await prisma.syncRun.findMany({ where: { status: "running" } });
   let alive = false;
   for (const r of running) {
-    if (r.id === activeRunId && r.startedAt.getTime() > Date.now() - STALE_MS) {
+    const beat = (r.heartbeatAt ?? r.startedAt).getTime();
+    if (r.id === activeRunId && beat > Date.now() - STALE_MS) {
       alive = true;
     } else {
       await prisma.syncRun.update({
@@ -29,9 +32,19 @@ export async function isSyncRunning() {
 
 /** Full nightly sync: catalog + stock, movements, then metrics. Safe to call twice; the second call is skipped. */
 export async function runFullSync(admin: AdminClient) {
-  if (await isSyncRunning()) return { skipped: true };
-  const run = await prisma.syncRun.create({ data: { kind: "full", status: "running" } });
-  activeRunId = run.id;
+  if (starting || activeRunId || (await isSyncRunning())) return { skipped: true };
+  starting = true;
+  let run;
+  try {
+    run = await prisma.syncRun.create({ data: { kind: "full", status: "running", heartbeatAt: new Date() } });
+    activeRunId = run.id;
+  } finally {
+    starting = false;
+  }
+  // Heartbeat every minute, even during long waits (Shopify exports, the final calculation).
+  const beat = setInterval(() => {
+    prisma.syncRun.update({ where: { id: run.id }, data: { heartbeatAt: new Date() } }).catch(() => null);
+  }, 60_000);
   const stats: Record<string, unknown> = {};
   // Progress shown in the app's Sync bar, e.g. "Step 4 of 5: Inventory history, Mar 2025".
   let lastWrite = 0;
@@ -39,7 +52,7 @@ export async function runFullSync(admin: AdminClient) {
     stats.progress = `Step ${step} of 5: ${label}`;
     if (!force && Date.now() - lastWrite < 3000) return;
     lastWrite = Date.now();
-    await prisma.syncRun.update({ where: { id: run.id }, data: { stats: JSON.stringify(stats) } }).catch(() => null);
+    await prisma.syncRun.update({ where: { id: run.id }, data: { stats: JSON.stringify(stats), heartbeatAt: new Date() } }).catch(() => null);
   };
   try {
     const now = new Date();
@@ -55,6 +68,8 @@ export async function runFullSync(admin: AdminClient) {
     await progress(4, "Inventory history", true);
     Object.assign(stats, await syncMovements(admin, since, until, (label) => progress(4, `Inventory history, ${label}`)));
     await progress(5, "Calculating age, sell-through and size runs", true);
+    // If a settings recompute is running, wait for it, then run ours with the fresh data.
+    for (let i = 0; isRecomputing() && i < 360; i++) await new Promise((r) => setTimeout(r, 5000));
     Object.assign(stats, await computeMetrics(now));
     delete stats.progress;
     await prisma.syncRun.update({
@@ -62,6 +77,7 @@ export async function runFullSync(admin: AdminClient) {
       data: { status: "succeeded", finishedAt: new Date(), stats: JSON.stringify(stats) },
     });
     activeRunId = null;
+    clearInterval(beat);
     return { skipped: false, stats };
   } catch (raw: any) {
     const e: any = await readableError(raw);
@@ -70,6 +86,7 @@ export async function runFullSync(admin: AdminClient) {
       data: { status: "failed", finishedAt: new Date(), stats: JSON.stringify(stats), error: String(e?.stack ?? e) },
     });
     activeRunId = null;
+    clearInterval(beat);
     throw e;
   }
 }

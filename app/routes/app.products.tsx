@@ -29,7 +29,7 @@ export default function Products() {
   const { ctx, rows, flag, bucket } = useLoaderData<typeof loader>();
   const link = useFilterQuery();
   const scope = [flag ? FLAG_LABEL[flag] : null, bucket ? `Age ${BUCKET_LABEL[bucket] ?? bucket}` : null].filter(Boolean).join(" · ");
-  const cost = rows.reduce((a, r) => a + r.costCents, 0);
+  const cost = rows.reduce((a, r) => a + (bucket ? (r as { bandCents?: number }).bandCents ?? 0 : r.costCents), 0);
 
   return (
     <s-page heading={scope ? `Styles: ${scope}` : "All styles"} inlineSize="large">
@@ -44,8 +44,8 @@ export default function Products() {
           ) : null}
           <ProductTable
             rows={rows}
-            cols={["ageDays", "onHand", "costCents", "sold30", "sold90", "sellThrough90", "weeksOfSupply", "sizes"]}
-            defaultSort="costCents"
+            cols={bucket ? ["bandCents", "ageDays", "onHand", "costCents", "sold90", "sellThrough90", "weeksOfSupply"] : ["ageDays", "oldestAgeDays", "onHand", "costCents", "sold30", "sold90", "sellThrough90", "weeksOfSupply", "sizes"]}
+            defaultSort={bucket ? "bandCents" : "costCents"}
             csvName={`styles${flag ? `-${flag}` : ""}${bucket ? `-age-${bucket}` : ""}`}
           />
         </s-stack>

@@ -12,15 +12,40 @@ Spec: [Inventory Health Dashboard: Module 1 Spec](https://claude.ai/artifact/Hwo
 | Size runs | Broken runs with a size grid per style (filled = in stock, outlined = sold out). |
 | Stockouts | The "Always in stock" watchlist (search to add) plus out-of-stock and low-stock sizes. |
 | All styles | Every style with sorting and CSV export; also where drill-downs land. |
-| Settings | Thresholds, the hide tag, and which locations count as sellable. |
+| Markdowns | Suggested markdown steps (with reasons), Held (with why), Clearance, and batch history. Select → review a draft batch → Apply → Revert. |
+| Settings | Thresholds, the hide tag, which locations count as sellable, and markdown rules. |
 
 Filters (location, brand, type, archived) and saved views work on every screen. Each Shopify location gets an automatic view.
+
+## How markdowns work (Module 2a)
+
+- **Suggestions** are chain-wide (prices are the same online and in every store). A style earns:
+  step 1 (default 20%) at avg age 60+ days with 90-day sell-through under 40% and 12+ weeks of supply;
+  step 2 (30%) at avg age 120+; step 3 (40%) for dead stock 150+ days old or a broken run with 3 or fewer pairs left.
+  After a markdown, the style waits out a cooldown (21 days) and, if it still qualifies, is offered the next step.
+  After step 3 it moves to Clearance instead of a fourth markdown.
+- **Never suggested:** pre-release, Always-in-stock watchlist styles, the "limited" tag, excluded tags/brands,
+  anything in its cooldown, mostly-new stock, styles selling fine (under 8 weeks of supply), styles missing cost.
+- **Prices:** steps are % off the original price (if already on sale, off the compare-at). A batch-wide manual % is off
+  the current price. Prices end in .99 by default and never go below the margin floor (15% of the new price).
+  Compare-at is always a price we actually charged: the existing compare-at if on sale, otherwise the current price.
+- **Applying:** re-reads live prices first and skips any size whose price changed since the preview. Each change is
+  logged before it's written; if the server restarts mid-batch, opening the batch reconciles every line with Shopify.
+  Marked-down products get the `ih-markdown` tag (for a Sale collection).
+- **Revert:** restores old price and compare-at only where the live price is still the one the batch set.
+- Needs the `write_products` scope (approve the update in Shopify after deploying).
 
 ## How the numbers are made
 
 - **Stock and catalog**: bulk operations each night (products, then variants with inventory levels), plus webhooks in between.
 - **Movements**: ShopifyQL `inventory_adjustment_history` by day, variant and location. Initial adjustments and corrections that add units count as stock in; `order_fulfilled` is sold; `restock` is returned. Transfers between our locations are ignored, so they never reset age. Checked against Shopify: 12,797 fulfilled vs 12,827 net items sold over 90 days.
-- **Age**: a style's age is the age of its oldest units on hand. History starts in 2024, so older stock uses the variant's created date and shows "~" (estimated). Drafts start aging at publish.
+- **Age (FIFO receipt layers)**: every receipt is its own layer; sales and negative adjustments use up the oldest
+  layers first. What's left is the age of the stock on hand. A style shows its units-weighted average age, its oldest
+  units, and dollars by age band. Receipts are initial adjustments, corrections, manual adjustments, counts and
+  "Received" adjustments that add units (Received = exact; the rest are inferred). Stock older than the 2024 history
+  is estimated and shows "~".
+- **Pre-release**: never sold and either a draft, or unpublished and created within 180 days. The age clock starts at
+  the first sale or the launch publish date, whichever comes first (so selling in POS before the drop starts it).
 - **Size runs**: expected sizes = variants with a SKU/UPC or any stock history.
 
 ## Local development (dev store)

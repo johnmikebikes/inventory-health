@@ -1,5 +1,5 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { useLoaderData } from "react-router";
+import { useFetcher, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { resolveContext } from "../lib/filters.server";
@@ -17,14 +17,15 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const tab = (new URL(request.url).searchParams.get("flag") as Tab) || "aged";
   const [all, settings] = await Promise.all([getProductRows(ctx.filters), getSettings()]);
   const stocked = all.filter((r) => r.onHand > 0);
-  const aged = stocked.filter((r) => r.ageDays !== null && r.ageDays > 90);
+  const aged = stocked.filter((r) => r.agedCostCents > 0);
   const dead = stocked.filter((r) => r.isDead);
   const rows = tab === "dead" ? dead : tab === "all" ? stocked : aged;
   const sum = (xs: typeof rows) => xs.reduce((a, r) => a + r.costCents, 0);
+  const agedSum = aged.reduce((a, r) => a + r.agedCostCents, 0);
   return {
     ctx, tab, rows,
     counts: { aged: aged.length, dead: dead.length, all: stocked.length },
-    costs: { aged: sum(aged), dead: sum(dead), all: sum(stocked) },
+    costs: { aged: agedSum, dead: sum(dead), all: sum(stocked) },
     deadStockDays: settings.deadStockDays,
   };
 };
@@ -32,6 +33,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export default function Aging() {
   const { ctx, tab, rows, counts, costs, deadStockDays } = useLoaderData<typeof loader>();
   const link = useFilterQuery();
+  const markdown = useFetcher();
   const tabs: { key: Tab; label: string }[] = [
     { key: "aged", label: `Aged 90+ days (${num(counts.aged)})` },
     { key: "dead", label: `Dead stock (${num(counts.dead)})` },
@@ -56,16 +58,26 @@ export default function Aging() {
               </s-button>
             ))}
           </s-stack>
-          <s-text color="subdued">{blurb} “~” marks an estimated age (stock older than our 2024 history).</s-text>
+          <s-text color="subdued">{blurb} Avg age is units-weighted; “~” means most of the style's age is estimated (stock older than the 2024 history).</s-text>
           <ProductTable
             rows={rows}
-            cols={["ageDays", "onHand", "costCents", "sold90", "sellThrough90", "weeksOfSupply", "sizes"]}
-            defaultSort={tab === "all" ? "ageDays" : "costCents"}
+            cols={tab === "aged" ? ["agedCostCents", "ageDays", "oldestAgeDays", "onHand", "costCents", "sold90", "sellThrough90", "weeksOfSupply"] : ["ageDays", "oldestAgeDays", "onHand", "costCents", "sold90", "sellThrough90", "weeksOfSupply", "sizes"]}
+            defaultSort={tab === "aged" ? "agedCostCents" : tab === "all" ? "ageDays" : "costCents"}
             csvName={`aging-${tab}`}
             selectable
             actions={(selected) => (
-              <s-button disabled icon="discount">
-                {selected.length ? `Mark down ${selected.length} (Module 2)` : "Mark down (Module 2)"}
+              <s-button
+                icon="discount"
+                {...(selected.length ? {} : { disabled: true })}
+                {...(markdown.state !== "idle" ? { loading: true } : {})}
+                onClick={() =>
+                  markdown.submit(
+                    { productIds: selected.map((r) => r.id).join(","), percent: "0" },
+                    { method: "POST", action: "/app/markdowns?index" },
+                  )
+                }
+              >
+                {selected.length ? `Preview markdown for ${selected.length}` : "Select to mark down"}
               </s-button>
             )}
             empty="Nothing aged for these filters. Nice."

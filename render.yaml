@@ -26,6 +26,8 @@ services:
         value: read_products,read_inventory,read_locations,read_reports
       - key: SHOP_DOMAIN
         value: corporategotem.myshopify.com
+      - key: MARKDOWNS_APPLY
+        value: "off" # "on" lets markdown batches change prices (also needs write_products)
       - key: JOB_TOKEN
         generateValue: true # also saved as a GitHub secret for the nightly sync
 

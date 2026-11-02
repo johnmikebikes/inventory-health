@@ -12,7 +12,8 @@ export function bumpCacheVersion() {
 export async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
   const hit = store.get(key);
   if (hit && hit.version === version) return hit.value as T;
+  const v = version; // a recompute finishing mid-load must not stamp old data as current
   const value = await load();
-  store.set(key, { version, value });
+  if (v === version) store.set(key, { version: v, value });
   return value;
 }

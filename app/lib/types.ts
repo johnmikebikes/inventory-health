@@ -16,8 +16,15 @@ export type ProductRow = {
   sellThrough30: number | null;
   sellThrough90: number | null;
   weeksOfSupply: number | null;
-  ageDays: number | null;
-  ageEstimated: boolean;
+  ageDays: number | null; // units-weighted average age
+  ageEstimated: boolean; // half or more of the units have an estimated age
+  oldestAgeDays: number | null;
+  newestAgeDays: number | null;
+  agedCostCents: number; // cost in receipt layers older than 90 days
+  bandCostCents: Record<string, number>; // cost per age band
+  estimatedShare: number;
+  preRelease: boolean;
+  avgPriceCents: number;
   bucket: string;
   isDead: boolean;
   stockoutVariants: number;

@@ -10,6 +10,7 @@ import { getDataQuality } from "../lib/overview.server";
 import { getSettings } from "../lib/settings.server";
 import { isSyncRunning, runFullSync } from "../lib/sync/run.server";
 import { adminForShop } from "../lib/admin.server";
+import { isRecomputing } from "../lib/lock.server";
 import { FilterBar, useFilterQuery } from "../components/FilterBar";
 import { Kpi } from "../components/Kpi";
 import { AgeChart } from "../components/AgeChart";
@@ -18,7 +19,7 @@ import { money, moneyCompact, num, pct } from "../lib/format";
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { sessionToken } = await authenticate.admin(request);
   const ctx = await resolveContext(request, sessionToken);
-  const running = await isSyncRunning();
+  const running = (await isSyncRunning()) || isRecomputing();
   // While a sync runs, skip the heavy dashboard queries (they compete with the sync for memory).
   const [rows, quality, lastRun, settings] = await Promise.all([
     running ? Promise.resolve([]) : getProductRows(ctx.filters),
@@ -112,7 +113,7 @@ export default function Overview() {
 
       <s-section heading="Cost value by age of oldest stock">
         <s-paragraph>
-          <s-text color="subdued">Each style counts once, aged by its oldest units on hand. Click a bar to see the styles.</s-text>
+          <s-text color="subdued">Every receipt is aged on its own (sales use up the oldest pairs first), so one style can sit in more than one bar. Click a bar to see the styles.</s-text>
         </s-paragraph>
         <AgeChart byBucket={summary.byBucket} linkFor={(b) => link("/app/products", { bucket: b })} />
       </s-section>

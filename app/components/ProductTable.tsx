@@ -3,12 +3,16 @@ import type { ProductRow } from "../lib/types";
 import { adminProductUrl, BUCKET_LABEL, money, num, pct, weeks } from "../lib/format";
 
 export type ColKey =
+  | "agedCostCents" | "oldestAgeDays" | "bandCents"
   | "onHand" | "costCents" | "retailCents" | "sold30" | "sold90" | "sellThrough30" | "sellThrough90"
   | "weeksOfSupply" | "ageDays" | "sizes" | "stockoutVariants" | "lowStockVariants";
 
-type Row = ProductRow; // serialized from the loader (same shape)
+type Row = ProductRow & { bandCents?: number }; // serialized from the loader (same shape)
 
 const COLS: Record<ColKey, { label: string; value: (r: Row) => number | null; render: (r: Row) => ReactNode; csv: (r: Row) => string }> = {
+  agedCostCents: { label: "Aged 90+ (cost)", value: (r) => r.agedCostCents, render: (r) => money(r.agedCostCents), csv: (r) => (r.agedCostCents / 100).toFixed(2) },
+  oldestAgeDays: { label: "Oldest (days)", value: (r) => r.oldestAgeDays, render: (r) => (r.preRelease ? "—" : num(r.oldestAgeDays)), csv: (r) => (r.oldestAgeDays === null ? "" : String(r.oldestAgeDays)) },
+  bandCents: { label: "In this age band", value: (r) => r.bandCents ?? null, render: (r) => money(r.bandCents ?? 0), csv: (r) => ((r.bandCents ?? 0) / 100).toFixed(2) },
   onHand: { label: "On hand", value: (r) => r.onHand, render: (r) => num(r.onHand), csv: (r) => String(r.onHand) },
   costCents: { label: "Cost value", value: (r) => r.costCents, render: (r) => money(r.costCents), csv: (r) => (r.costCents / 100).toFixed(2) },
   retailCents: { label: "Retail value", value: (r) => r.retailCents, render: (r) => money(r.retailCents), csv: (r) => (r.retailCents / 100).toFixed(2) },
@@ -18,9 +22,9 @@ const COLS: Record<ColKey, { label: string; value: (r: Row) => number | null; re
   sellThrough90: { label: "Sell-thru 90d", value: (r) => r.sellThrough90, render: (r) => pct(r.sellThrough90), csv: (r) => pct(r.sellThrough90) },
   weeksOfSupply: { label: "Weeks of supply", value: (r) => r.weeksOfSupply ?? (r.onHand > 0 ? 9999 : null), render: (r) => (r.weeksOfSupply === null && r.onHand > 0 ? "No sales" : weeks(r.weeksOfSupply)), csv: (r) => (r.weeksOfSupply === null ? "" : r.weeksOfSupply.toFixed(1)) },
   ageDays: {
-    label: "Age (days)",
+    label: "Avg age (days)",
     value: (r) => r.ageDays,
-    render: (r) => (r.bucket === "pre-release" ? "Pre-release" : r.ageDays === null ? "—" : `${r.ageEstimated ? "~" : ""}${num(r.ageDays)}`),
+    render: (r) => (r.preRelease ? "Pre-release" : r.ageDays === null ? "—" : `${r.ageEstimated ? "~" : ""}${num(r.ageDays)}`),
     csv: (r) => (r.ageDays === null ? "" : String(r.ageDays)),
   },
   sizes: {
@@ -39,7 +43,8 @@ function Flags({ r }: { r: Row }) {
   return (
     <s-stack direction="inline" gap="small-300">
       {r.isDead ? <s-badge tone="critical">Dead stock</s-badge> : null}
-      {r.ageDays !== null && r.ageDays > 90 && !r.isDead ? <s-badge tone="warning">Aged</s-badge> : null}
+      {r.agedCostCents > 0 && !r.isDead ? <s-badge tone="warning">{r.agedCostCents >= r.costCents * 0.5 ? "Aged" : "Some aged"}</s-badge> : null}
+      {r.preRelease ? <s-badge>Pre-release</s-badge> : null}
       {r.brokenRun ? <s-badge tone="warning">Broken run</s-badge> : null}
       {r.stockoutVariants > 0 ? <s-badge tone="info">{`${r.stockoutVariants} out`}</s-badge> : null}
       {r.status !== "ACTIVE" ? <s-badge>{r.status === "DRAFT" ? "Draft" : "Archived"}</s-badge> : null}

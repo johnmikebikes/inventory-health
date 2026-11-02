@@ -18,7 +18,11 @@ import type { ProductRow, Flag } from "./types";
 async function styleRowsFor(locationId: string): Promise<ProductRow[]> {
   return cached(`styles:${locationId}`, async () => {
     const rows = await prisma.styleRow.findMany({ where: { locationId } });
-    return rows.map(({ productId, locationId: _l, computedAt: _c, ...r }) => ({ id: productId, ...r }));
+    return rows.map(({ productId, locationId: _l, computedAt: _c, bandCostCents, ...r }) => ({
+      id: productId,
+      ...r,
+      bandCostCents: JSON.parse(bandCostCents || "{}") as Record<string, number>,
+    }));
   });
 }
 
@@ -36,21 +40,28 @@ export async function getProductRows(filters: Filters): Promise<ProductRow[]> {
   );
 }
 
-export function applyDrilldown(rows: ProductRow[], q: URLSearchParams) {
+/** Rows behind a drill-down. With ?bucket=, each row carries the cost it has in that age band. */
+export function applyDrilldown(rows: ProductRow[], q: URLSearchParams): (ProductRow & { bandCents?: number })[] {
   const flag = q.get("flag") as Flag | null;
   const bucket = q.get("bucket");
-  return rows.filter((r) => {
-    if (bucket && r.bucket !== bucket) return false;
+  const out: (ProductRow & { bandCents?: number })[] = [];
+  for (const r of rows) {
+    if (bucket === "pre-release" && !(r.preRelease && r.onHand > 0)) continue;
+    if (bucket && bucket !== "pre-release" && !((r.bandCostCents[bucket] ?? 0) > 0)) continue;
+    let keep: boolean;
     switch (flag) {
-      case "dead": return r.isDead;
-      case "aged": return r.ageDays !== null && r.ageDays > 90;
-      case "stockout": return r.stockoutVariants > 0;
-      case "low": return r.lowStockVariants > 0;
-      case "broken": return r.brokenRun;
-      case "missingcost": return r.missingCost;
-      default: return flag ? true : r.onHand > 0 || r.stockoutVariants > 0;
+      case "dead": keep = r.isDead; break;
+      case "aged": keep = r.agedCostCents > 0; break;
+      case "stockout": keep = r.stockoutVariants > 0; break;
+      case "low": keep = r.lowStockVariants > 0; break;
+      case "broken": keep = r.brokenRun; break;
+      case "missingcost": keep = r.missingCost; break;
+      default: keep = flag ? true : r.onHand > 0 || r.stockoutVariants > 0;
     }
-  });
+    if (!keep) continue;
+    out.push(bucket ? { ...r, bandCents: bucket === "pre-release" ? r.costCents : r.bandCostCents[bucket] ?? 0 } : r);
+  }
+  return out;
 }
 
 export function summarize(rows: ProductRow[]) {
@@ -59,12 +70,14 @@ export function summarize(rows: ProductRow[]) {
   const byVendor = new Map<string, { cost: number; units: number; sold90: number; styles: number }>();
   for (const r of rows) {
     cost += r.costCents; retail += r.retailCents; units += r.onHand; sold90 += r.sold90;
-    if (r.ageDays !== null && r.ageDays > 90) aged += r.costCents;
+    aged += r.agedCostCents;
     if (r.isDead) dead += r.costCents;
     stockouts += r.stockoutVariants;
     low += r.lowStockVariants;
     if (r.brokenRun) broken++;
-    byBucket[r.bucket] = (byBucket[r.bucket] ?? 0) + r.costCents;
+    // Value by age comes from the receipt layers, so one style can sit in several bands.
+    if (r.preRelease) byBucket["pre-release"] = (byBucket["pre-release"] ?? 0) + r.costCents;
+    else for (const [b, c] of Object.entries(r.bandCostCents)) byBucket[b] = (byBucket[b] ?? 0) + c;
     if (r.onHand > 0) {
       const v = byVendor.get(r.vendor) ?? { cost: 0, units: 0, sold90: 0, styles: 0 };
       v.cost += r.costCents; v.units += r.onHand; v.sold90 += r.sold90; v.styles++;

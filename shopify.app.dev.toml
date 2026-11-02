@@ -1,0 +1,38 @@
+# Dev copy of Inventory Health. Runs on your Mac against the dev store only.
+# The live app is shopify.app.inventory-health.toml.
+
+client_id = "38422286f04a672484d6b8804025a536"
+application_url = "https://example.com"
+embedded = true
+name = "Inventory Health Dev"
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/inventory_levels/update"
+  topics = [ "inventory_levels/update" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/products/update"
+  topics = [ "products/update" ]
+
+[access_scopes]
+# Read-only, same as the live app. No price changes.
+scopes = "read_products,read_inventory,read_locations,read_reports"
+
+[auth]
+redirect_urls = [ "https://example.com/auth/callback" ]
+
+[build]
+include_config_on_deploy = true
+# The CLI swaps in a tunnel URL each time you run dev.
+automatically_update_urls_on_dev = true

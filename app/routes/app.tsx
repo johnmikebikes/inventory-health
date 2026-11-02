@@ -22,6 +22,7 @@ export default function App() {
         <s-link href="/app/aging">Aging & dead stock</s-link>
         <s-link href="/app/sizes">Size runs</s-link>
         <s-link href="/app/stockouts">Stockouts</s-link>
+        <s-link href="/app/markdowns">Markdowns</s-link>
         <s-link href="/app/products">All styles</s-link>
         <s-link href="/app/settings">Settings</s-link>
       </s-app-nav>

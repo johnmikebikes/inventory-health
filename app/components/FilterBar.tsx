@@ -16,6 +16,7 @@ const SCREENS = [
   { href: "/app/aging", label: "Aging & dead stock" },
   { href: "/app/sizes", label: "Size runs" },
   { href: "/app/stockouts", label: "Stockouts" },
+  { href: "/app/markdowns", label: "Markdowns" },
   { href: "/app/products", label: "All styles" },
 ];
 

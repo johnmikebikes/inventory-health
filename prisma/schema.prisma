@@ -152,6 +152,9 @@ model VariantMetric {
   ageDays          Int? // null = pre-release draft (not aging yet)
   ageEstimated     Boolean // true when history doesn't reach back far enough
   agingBucket      String // "0-30" | "31-60" | "61-90" | "91-180" | "180+" | "pre-release"
+  oldestAgeDays    Int? // age of the oldest pairs still on hand
+  bandUnits        String   @default("{}") // JSON: units per age band
+  estimatedUnits   Int      @default(0) // units whose age is estimated
   isDead           Boolean
   isStockout       Boolean
   isLowStock       Boolean
@@ -196,8 +199,15 @@ model StyleRow {
   sellThrough30    Float?
   sellThrough90    Float?
   weeksOfSupply    Float?
-  ageDays          Int?
+  ageDays          Int? // units-weighted average age
   ageEstimated     Boolean
+  oldestAgeDays    Int?
+  newestAgeDays    Int? // youngest units (a recent receipt shows here)
+  agedCostCents    Int      @default(0) // cost in layers older than 90 days
+  bandCostCents    String   @default("{}") // JSON: cost per age band
+  estimatedShare   Float    @default(0) // share of units with an estimated age
+  preRelease       Boolean  @default(false)
+  avgPriceCents    Int      @default(0)
   bucket           String
   isDead           Boolean
   stockoutVariants Int
@@ -278,4 +288,57 @@ model SyncRun {
   finishedAt  DateTime?
   stats       String? // JSON counts
   error       String?
+  heartbeatAt DateTime?
+}
+
+// ---------- Module 2a: Markdowns ----------
+
+// A group of price changes approved and applied together (and revertible together).
+model MarkdownBatch {
+  id          String         @id @default(cuid())
+  createdAt   DateTime       @default(now())
+  createdBy   String?
+  status      String // "draft" | "applying" | "applied" | "partial" | "failed" | "reverting" | "reverted"
+  percent     Int // markdown off the current price
+  rounding    String         @default("99") // "99" | "00" | "none"
+  note        String?
+  appliedAt   DateTime?
+  appliedBy   String?
+  revertedAt  DateTime?
+  heartbeatAt DateTime?
+  stats       String? // JSON counts
+  error       String?
+  lines       MarkdownLine[]
+}
+
+// One price change per variant. Old values are kept for revert and as the price-change log
+// (compare-at must be a price we actually charged).
+model MarkdownLine {
+  id              String        @id @default(cuid())
+  batchId         String
+  productId       String
+  variantId       String
+  title           String
+  variantTitle    String
+  tier            Int // suggested tier when added (0 = manual)
+  costCents       Int?
+  oldPriceCents   Int
+  oldCompareCents Int?
+  newPriceCents   Int
+  newCompareCents Int?
+  status          String // "pending" | "applied" | "skipped" | "failed" | "reverted" | "revert_skipped"
+  message         String?
+  appliedAt       DateTime?
+  batch           MarkdownBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@index([productId])
+}
+
+// Where each style is on the markdown ladder (T1 -> T2 -> T3), for cooldowns and next steps.
+model MarkdownState {
+  productId     String   @id
+  tier          Int
+  lastBatchId   String
+  lastAppliedAt DateTime
 }

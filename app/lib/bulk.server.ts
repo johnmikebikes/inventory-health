@@ -23,11 +23,38 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * Runs a bulk query and yields each JSONL object. Child objects (for example
  * inventory levels under a variant) arrive as separate lines with __parentId.
  */
+const RUNNING = `#graphql
+  query RunningBulk {
+    bulkOperations(first: 5, query: "operation_type:query AND (status:running OR status:created)") {
+      nodes { id status }
+    }
+  }`;
+
+const CANCEL = `#graphql
+  mutation CancelBulk($id: ID!) {
+    bulkOperationCancel(id: $id) { bulkOperation { id status } userErrors { field message } }
+  }`;
+
+/** Only one bulk query can run per app. Cancel any left over from a sync that was cut off. */
+async function clearLeftoverBulk(admin: AdminClient) {
+  const data = await gql<any>(admin, RUNNING);
+  const ops: { id: string }[] = data.bulkOperations?.nodes ?? [];
+  if (!ops.length) return;
+  for (const op of ops) await gql<any>(admin, CANCEL, { id: op.id }).catch(() => null);
+  for (let i = 0; i < 24; i++) {
+    await sleep(5000);
+    const left = (await gql<any>(admin, RUNNING)).bulkOperations?.nodes ?? [];
+    if (!left.length) return;
+  }
+  throw new Error("A previous bulk export is still running in Shopify; try again in a few minutes.");
+}
+
 export async function* runBulkQuery(
   admin: AdminClient,
   query: string,
   { pollMs = 5000, timeoutMs = 30 * 60 * 1000 } = {},
 ): AsyncGenerator<Record<string, any>> {
+  await clearLeftoverBulk(admin);
   const started = await gql<any>(admin, RUN, { query });
   const errs = started.bulkOperationRunQuery.userErrors;
   if (errs?.length) throw new Error(`Bulk start failed: ${JSON.stringify(errs)}`);

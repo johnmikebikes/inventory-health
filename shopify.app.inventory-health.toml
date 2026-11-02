@@ -26,7 +26,8 @@ api_version = "2026-10"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-# Read-only for the POC. Module 2 (markdowns) will add write_products.
+# Read-only. Markdown price changes are turned off; turning them on needs write_products here,
+# MARKDOWNS_APPLY=on on the server, a deploy, and approving the new permission in Shopify.
 scopes = "read_products,read_inventory,read_locations,read_reports"
 
 [auth]
