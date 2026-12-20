@@ -51,7 +51,7 @@ Filters (location, brand, type, archived) and saved views work on every screen. 
 ## Local development (dev store)
 
 ```
-cd ~/Documents/Corporate/apps/inventory-health
+cd ~/Projects/Corporate/workspace/apps/inventory-health
 npm run dev
 ```
 Uses SQLite (`prisma/dev.sqlite`) and the inventory-health-test dev store. **After the app is live on Render, don't run `npm run dev` against it.** A separate dev app comes later.
