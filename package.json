@@ -19,6 +19,7 @@
     "vite": "vite",
     "typecheck": "react-router typegen && tsc --noEmit",
     "test": "node --experimental-strip-types --test app/lib/*.test.ts app/lib/sync/*.test.ts",
+    "test:sync": "node scripts/rehearse-sync.mjs",
     "build:render": "node scripts/make-postgres-schema.mjs && prisma generate --schema prisma/postgres/schema.prisma && react-router build",
     "start:render": "prisma db push --schema prisma/postgres/schema.prisma --skip-generate && NODE_OPTIONS=--max-old-space-size=384 react-router-serve ./build/server/index.js"
   },

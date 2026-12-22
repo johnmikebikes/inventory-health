@@ -16,6 +16,7 @@ const addDays = (d: Date, n: number) => new Date(d.getTime() + n * DAY);
 const parseDay = (s: string) => new Date(`${s.slice(0, 10)}T00:00:00.000Z`);
 
 import { classify, REASONS, type Kind } from "./classify-rules";
+import { assertMovementsCameBack } from "./removal";
 
 function query(since: string, until: string, locationName?: string) {
   const reasons = REASONS.map((r) => `'${r}'`).join(", ");
@@ -79,6 +80,7 @@ export async function syncMovements(
   since: Date,
   until: Date,
   onProgress?: (label: string) => unknown,
+  { backfill = false } = {},
 ) {
   const variants = new Map(
     (await prisma.variant.findMany({ select: { id: true, legacyId: true } })).map((v) => [v.legacyId, v.id]),
@@ -93,6 +95,10 @@ export async function syncMovements(
     const end = new Date(Math.min(addDays(start, 6).getTime(), until.getTime()));
     await onProgress?.(start.toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }));
     const rows = await fetchWindow(admin, start, end, locationList.map((l) => l.name));
+    if (!rows.length) {
+      const existing = await prisma.inventoryMovementDaily.count({ where: { date: { gte: start, lte: end } } });
+      assertMovementsCameBack({ rows: rows.length, existing, backfill, since: ymd(start), until: ymd(end) });
+    }
 
     const merged = new Map<string, { variantId: string; locationId: string; date: Date; kind: Kind; qty: number }>();
     for (const r of rows) {

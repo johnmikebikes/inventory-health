@@ -38,6 +38,10 @@ Filters (location, brand, type, archived) and saved views work on every screen. 
 ## How the numbers are made
 
 - **Stock and catalog**: bulk operations each night (products, then variants with inventory levels), plus webhooks in between.
+- **Removals**: a sync deletes a product or size only when Shopify confirms it's gone, because that also deletes its
+  history. If an export comes back empty or leaves out more than 1% of items that still exist (at least 25), the sync
+  fails, deletes nothing and keeps the last calculated numbers. A blank stock export or a blank week of history stops it
+  too. The nightly GitHub log shows how many were removed and missed. Rules: `app/lib/sync/removal.ts`.
 - **Movements**: ShopifyQL `inventory_adjustment_history` by day, variant and location. Initial adjustments and corrections that add units count as stock in; `order_fulfilled` is sold; `restock` is returned. Transfers between our locations are ignored, so they never reset age. Checked against Shopify: 12,797 fulfilled vs 12,827 net items sold over 90 days.
 - **Age (FIFO receipt layers)**: every receipt is its own layer; sales and negative adjustments use up the oldest
   layers first. What's left is the age of the stock on hand. A style shows its units-weighted average age, its oldest
@@ -54,6 +58,8 @@ Filters (location, brand, type, archived) and saved views work on every screen. 
 cd ~/Projects/Corporate/workspace/apps/inventory-health
 npm run dev
 ```
+`npm test` checks the rules. `npm run test:sync` runs the real sync against a throwaway database and a pretend Shopify.
+
 Uses SQLite (`prisma/dev.sqlite`) and the inventory-health-test dev store. **After the app is live on Render, don't run `npm run dev` against it.** A separate dev app comes later.
 
 ## Deploy to Render (free tier)

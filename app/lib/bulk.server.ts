@@ -71,7 +71,10 @@ export async function* runBulkQuery(
     }
     if (Date.now() > deadline) throw new Error(`Bulk operation ${id} timed out`);
   }
-  if (!op.url) return; // completed with no results
+  if (!op.url) {
+    if (Number(op.objectCount) > 0) throw new Error(`Shopify's export says it has ${op.objectCount} items but gave no file. Click Sync now to try again.`);
+    return; // completed with no results
+  }
 
   const res = await fetch(op.url);
   if (!res.ok || !res.body) throw new Error(`Bulk download failed: HTTP ${res.status}`);

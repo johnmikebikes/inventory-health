@@ -46,7 +46,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { session } = await authenticate.admin(request);
   // Background job: use a client that refreshes the stored token itself.
-  runFullSync(adminForShop(session.shop)).catch((e) => console.error("Sync failed", e)); // runs in the background
+  runFullSync(adminForShop(session.shop), session.shop).catch((e) => console.error("Sync failed", e)); // runs in the background
   return { started: true };
 };
 

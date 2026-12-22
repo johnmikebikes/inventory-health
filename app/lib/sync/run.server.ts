@@ -5,6 +5,7 @@ import { isRecomputing } from "../lock.server";
 import { syncLocations, syncProducts, syncVariantsAndLevels } from "./catalog.server";
 import { movementWindow, syncMovements } from "./movements.server";
 import { ensureLocationViews } from "../views.server";
+import { assertRightStore } from "./removal";
 
 const STALE_MS = 15 * 60 * 1000; // no heartbeat for 15 minutes = the sync died
 
@@ -31,7 +32,7 @@ export async function isSyncRunning() {
 }
 
 /** Full nightly sync: catalog + stock, movements, then metrics. Safe to call twice; the second call is skipped. */
-export async function runFullSync(admin: AdminClient) {
+export async function runFullSync(admin: AdminClient, shop: string) {
   if (starting || activeRunId || (await isSyncRunning())) return { skipped: true };
   starting = true;
   let run;
@@ -55,6 +56,7 @@ export async function runFullSync(admin: AdminClient) {
     await prisma.syncRun.update({ where: { id: run.id }, data: { stats: JSON.stringify(stats), heartbeatAt: new Date() } }).catch(() => null);
   };
   try {
+    assertRightStore(shop, process.env.SHOP_DOMAIN);
     const now = new Date();
     await progress(1, "Locations", true);
     stats.locations = await syncLocations(admin, now);
@@ -63,10 +65,10 @@ export async function runFullSync(admin: AdminClient) {
     Object.assign(stats, await syncProducts(admin, now, (n) => progress(2, `Products, ${n.toLocaleString("en-US")} so far`)));
     await progress(3, "Sizes and stock levels (Shopify is preparing the export)", true);
     Object.assign(stats, await syncVariantsAndLevels(admin, now, (n) => progress(3, `Sizes and stock levels, ${n.toLocaleString("en-US")} so far`)));
-    const { since, until } = await movementWindow(now);
+    const { since, until, backfill } = await movementWindow(now);
     stats.movementWindow = `${since.toISOString().slice(0, 10)}..${until.toISOString().slice(0, 10)}`;
     await progress(4, "Inventory history", true);
-    Object.assign(stats, await syncMovements(admin, since, until, (label) => progress(4, `Inventory history, ${label}`)));
+    Object.assign(stats, await syncMovements(admin, since, until, (label) => progress(4, `Inventory history, ${label}`), { backfill }));
     await progress(5, "Calculating age, sell-through and size runs", true);
     // If a settings recompute is running, wait for it, then run ours with the fresh data.
     for (let i = 0; isRecomputing() && i < 360; i++) await new Promise((r) => setTimeout(r, 5000));
